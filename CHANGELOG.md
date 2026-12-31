@@ -7,33 +7,6 @@ bridge and the prompt runner share one version.
 
 ## [Unreleased]
 
-### Changed
-
-- **The prompt runner's packages are up to date.** `npm audit` listed seven advisories (four high) in packages its
-  packages depend on (`@modelcontextprotocol/sdk`, `body-parser`, `fast-uri`, `ip-address`, `qs`, `undici`, `zod`):
-  each moves to its fixed version, and the audit is clean.
-- **Releases need no tag pushed by hand.** A new version on `master` (`make release`, pushed or merged by a pull
-  request) is tagged and published by CI, as the Mac app's are. A pull request that sets a new version is checked
-  first: its `updates.json` must describe the `.xpi` built from it.
-- **The view logic's two copies can't drift.** `lib/` and the Mac app's copy are edited together; `make lint` and
-  the Mac app's checks now fail when a file differs.
-- The plans of finished work (`PLAN.md`, `PLAN-providers.md`, `PLAN-macos.md`, `spikes/`, `BACKLOG.md`) moved to
-  `docs/history/`.
-
-### Fixed
-
-- **Zotero is found after a long uptime.** The bridge wrote its handshake file (port and token) once, when Zotero
-  started, into the temporary directory, and macOS deletes a file there that nobody has read for three days. After a
-  long uptime the file was gone and every client said Zotero wasn't running until Zotero restarted. The bridge now
-  writes the file again every ten minutes, so it never ages out and comes back if something deletes it.
-- **A scan behind a download stamp is a scan.** Publishers stamp a downloaded PDF's pages with a line (`Downloaded
-  from www.emerald.com/… by … on …`); on a scanned paper that line was all the text there was, and it passed for a
-  text layer, so the full-text note held 19 copies of the stamp and nothing else. A page's own text now leaves out page
-  numbers, download stamps and a watermark repeated on most pages, so such a page is read by OCR (Tesseract, when it's
-  installed) or the paper is left alone as a scan.
-- **JSTOR files read without JSTOR's pages.** The full-text note leaves out JSTOR's cover sheet (its page numbers were
-  one low behind it) and takes JSTOR's stamp (`This content downloaded from …`) off every page.
-
 ### The Mac app (`macos-v0.4.47`)
 
 - **Zotero is found after a long uptime.** macOS deletes the bridge's handshake file after three days unread, while
@@ -804,6 +777,35 @@ bridge and the prompt runner share one version.
 - **Releases:** a `macos-v*` tag builds and publishes the app with an `install.sh` for that version, beside the
   nightly build. Signed ad hoc, not notarized.
 
+## [0.2.8] - 2026-12-31
+
+### Changed
+
+- **The prompt runner's packages are up to date.** `npm audit` listed seven advisories (four high) in packages its
+  packages depend on (`@modelcontextprotocol/sdk`, `body-parser`, `fast-uri`, `ip-address`, `qs`, `undici`, `zod`):
+  each moves to its fixed version, and the audit is clean.
+- **Releases need no tag pushed by hand.** A new version on `master` (`make release`, pushed or merged by a pull
+  request) is tagged and published by CI, as the Mac app's are. A pull request that sets a new version is checked
+  first: its `updates.json` must describe the `.xpi` built from it.
+- **The view logic's two copies can't drift.** `lib/` and the Mac app's copy are edited together; `make lint` and
+  the Mac app's checks now fail when a file differs.
+- The plans of finished work (`PLAN.md`, `PLAN-providers.md`, `PLAN-macos.md`, `spikes/`, `BACKLOG.md`) moved to
+  `docs/history/`.
+
+### Fixed
+
+- **Zotero is found after a long uptime.** The bridge wrote its handshake file (port and token) once, when Zotero
+  started, into the temporary directory, and macOS deletes a file there that nobody has read for three days. After a
+  long uptime the file was gone and every client said Zotero wasn't running until Zotero restarted. The bridge now
+  writes the file again every ten minutes, so it never ages out and comes back if something deletes it.
+- **A scan behind a download stamp is a scan.** Publishers stamp a downloaded PDF's pages with a line (`Downloaded
+  from www.emerald.com/… by … on …`); on a scanned paper that line was all the text there was, and it passed for a
+  text layer, so the full-text note held 19 copies of the stamp and nothing else. A page's own text now leaves out page
+  numbers, download stamps and a watermark repeated on most pages, so such a page is read by OCR (Tesseract, when it's
+  installed) or the paper is left alone as a scan.
+- **JSTOR files read without JSTOR's pages.** The full-text note leaves out JSTOR's cover sheet (its page numbers were
+  one low behind it) and takes JSTOR's stamp (`This content downloaded from …`) off every page.
+
 ## [0.2.7] - 2026-11-06
 
 ### Added
@@ -1291,7 +1293,8 @@ First release.
   create), full text, annotations, citations (CSL, APA 7), tags and tabs. Updates itself from the
   GitHub releases.
 
-[Unreleased]: https://github.com/mbradaschia/zotero-companion-launcher/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/mbradaschia/zotero-companion-launcher/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/mbradaschia/zotero-companion-launcher/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/mbradaschia/zotero-companion-launcher/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/mbradaschia/zotero-companion-launcher/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/mbradaschia/zotero-companion-launcher/compare/v0.2.4...v0.2.5
