@@ -50,7 +50,6 @@ final class BridgeClientTests: XCTestCase {
         XCTAssertEqual(headers["Authorization"], "Bearer t")
         XCTAssertFalse(headers["User-Agent"]!.hasPrefix("Mozilla/"))
     }
-
 }
 
 // macOS deletes the handshake file in $TMPDIR after three days unread while Zotero runs: the client
@@ -65,13 +64,15 @@ final class HandshakeKeeperTests: XCTestCase {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("oma-zotero")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         file = dir.appendingPathComponent("bridge.json")
-        bytes = Data(#"{"port": 23119, "token": "\#(token)", "bridgeVersion": "0.2.7", "pid": 7, "startedAt": "2026-12-03T09:00:00.000Z"}"#.utf8)
+        bytes = Data(#"{"port": 23119, "token": "\#(token)", "bridgeVersion": "0.2.7", "zoteroVersion": "10.0", "pid": 7, "startedAt": "2026-12-03T09:00:00.000Z"}"#.utf8)
         try bytes.write(to: file)
     }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: dir.deletingLastPathComponent())
     }
+
+    let same: [String: Any] = ["ok": true, "bridgeVersion": "0.2.7", "zoteroVersion": "10.0"]
 
     func mode(_ url: URL) -> Int {
         ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.posixPermissions] as? NSNumber)?.intValue ?? -1
@@ -106,7 +107,7 @@ final class HandshakeKeeperTests: XCTestCase {
         let client = BridgeClient(handshakeURL: file, keepEvery: nil)
         try FileManager.default.removeItem(at: dir) // (the folder too, as a cleaner app might)
         var pings = 0
-        client.keepHandshakeFile { done in pings += 1; done(.ok(["ok": true])) }
+        client.keepHandshakeFile { done in pings += 1; done(.ok(self.same)) }
         XCTAssertEqual(pings, 1)
         XCTAssertEqual(try Data(contentsOf: file), bytes, "the bridge's own bytes, pid and start time included")
         XCTAssertEqual(mode(file), 0o600)
@@ -114,23 +115,54 @@ final class HandshakeKeeperTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path + ".restore"))
     }
 
-    func testLeavesItAloneWhenZoteroDoesntTakeTheToken() throws {
-        let client = BridgeClient(handshakeURL: file, keepEvery: nil)
-        try FileManager.default.removeItem(at: file)
-        for answer: BridgeResult in [.zoteroDown, .bridgeMissing, .unauthorized, .timeout] {
+    func testLeavesItAloneAndForgetsTheTokenWhenZoteroDoesntTakeIt() throws {
+        let answers: [BridgeResult] = [.zoteroDown, .bridgeMissing, .unauthorized,
+                                       .ok(["ok": true, "bridgeVersion": "0.2.8", "zoteroVersion": "10.0"])] // (the plugin was updated)
+        for answer in answers {
+            try bytes.write(to: file)
+            let client = BridgeClient(handshakeURL: file, keepEvery: nil)
+            try FileManager.default.removeItem(at: file)
             client.keepHandshakeFile { done in done(answer) }
             XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "\(answer)")
+            XCTAssertNil(client.handshake, "\(answer): the token isn't sent to that port again")
         }
+    }
+
+    func testASlowAnswerKeepsItForTheNextTry() throws {
+        let client = BridgeClient(handshakeURL: file, keepEvery: nil)
+        try FileManager.default.removeItem(at: file)
+        client.keepHandshakeFile { done in done(.timeout) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(client.handshake?.token, token)
+        client.keepHandshakeFile { done in done(.ok(self.same)) }
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+    }
+
+    func testTheSameSessionIsTheVersionsTheFileNames() {
+        let kept = Handshake(port: 23119, token: token, bridgeVersion: "0.2.7", zoteroVersion: "10.0")
+        XCTAssertTrue(BridgeClient.sameSession(kept, same))
+        XCTAssertFalse(BridgeClient.sameSession(kept, ["bridgeVersion": "0.2.7", "zoteroVersion": "10.1"]))
+        XCTAssertFalse(BridgeClient.sameSession(kept, [:]))
+        XCTAssertTrue(BridgeClient.sameSession(Handshake(port: 1, token: token, bridgeVersion: "", zoteroVersion: ""), [:]),
+                      "a file without versions: nothing to compare")
+    }
+
+    func testNeverWritesOverAFileThatAppeared() throws {
+        let newer = Data(#"{"port": 23119, "token": "\#(String(repeating: "01", count: 32))"}"#.utf8)
+        try newer.write(to: file)
+        XCTAssertFalse(BridgeClient.write(bytes, to: file))
+        XCTAssertEqual(try Data(contentsOf: file), newer)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path + ".restore"))
     }
 
     func testNoPingWhileTheFileIsThereOrNothingWasRead() throws {
         let client = BridgeClient(handshakeURL: file, keepEvery: nil)
         var pings = 0
-        client.keepHandshakeFile { done in pings += 1; done(.ok([:])) }
+        client.keepHandshakeFile { done in pings += 1; done(.ok(self.same)) }
         XCTAssertEqual(pings, 0, "the file is there")
         try FileManager.default.removeItem(at: file)
         let fresh = BridgeClient(handshakeURL: file, keepEvery: nil)
-        fresh.keepHandshakeFile { done in pings += 1; done(.ok([:])) }
+        fresh.keepHandshakeFile { done in pings += 1; done(.ok(self.same)) }
         XCTAssertEqual(pings, 0, "nothing read: nothing to write back")
     }
 
@@ -140,7 +172,7 @@ final class HandshakeKeeperTests: XCTestCase {
         let newer = Data(#"{"port": 23119, "token": "\#(String(repeating: "01", count: 32))"}"#.utf8)
         client.keepHandshakeFile { done in
             try? newer.write(to: self.file) // Zotero restarted while the ping was out
-            done(.ok([:]))
+            done(.ok(self.same))
         }
         XCTAssertEqual(try Data(contentsOf: file), newer)
     }

@@ -71,20 +71,37 @@ final class BridgeClient {
         keepHandshakeFile()
     }
 
-    // The file written back when it's gone, only once Zotero answered the token it holds (a bridge
-    // that was turned off answers 404, a Zotero that quit doesn't answer, a new token is a 401).
+    // The file written back when it's gone, only once Zotero answered the token it holds with the
+    // versions it holds (a bridge that was turned off answers 404, a Zotero that quit doesn't answer,
+    // a new token is a 401, an updated Zotero or plugin has other versions). Any of those, and the
+    // handshake is forgotten: the token isn't sent to that port again until a file says so. A slow
+    // answer (timeout) keeps it for the next try.
     func keepHandshakeFile(ping: ((@escaping (BridgeResult) -> Void) -> Void)? = nil) {
-        guard !restoring, handshake != nil, let data = handshakeData,
+        guard !restoring, let kept = handshake, let data = handshakeData,
               !FileManager.default.fileExists(atPath: handshakeURL.path) else { return }
         restoring = true
         let ping: (@escaping (BridgeResult) -> Void) -> Void = ping ?? { [weak self] done in self?.get("/ping", timeout: 5, completion: done) }
         ping { [weak self] result in
             guard let self else { return }
             self.restoring = false
-            guard case .ok = result, self.handshakeData == data,
-                  !FileManager.default.fileExists(atPath: self.handshakeURL.path) else { return }
-            Self.write(data, to: self.handshakeURL)
+            guard self.handshakeData == data, !FileManager.default.fileExists(atPath: self.handshakeURL.path) else { return }
+            switch result {
+            case .ok(let answer) where Self.sameSession(kept, answer):
+                Self.write(data, to: self.handshakeURL)
+            case .timeout:
+                break
+            default:
+                self.handshake = nil
+                self.handshakeData = nil
+            }
         }
+    }
+
+    // The /ping answer is from the Zotero and plugin the kept file describes (an old file names no
+    // versions: nothing to compare).
+    static func sameSession(_ kept: Handshake, _ answer: [String: Any]) -> Bool {
+        let bridge = answer["bridgeVersion"] as? String ?? "", zotero = answer["zoteroVersion"] as? String ?? ""
+        return (kept.bridgeVersion.isEmpty || kept.bridgeVersion == bridge) && (kept.zoteroVersion.isEmpty || kept.zoteroVersion == zotero)
     }
 
     // As the bridge writes it: the folder 0700, the file 0600, put in place by rename.
@@ -97,7 +114,8 @@ final class BridgeClient {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             guard fm.createFile(atPath: temp.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return false }
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temp.path)
-            guard rename(temp.path, url.path) == 0 else { try? fm.removeItem(at: temp); return false }
+            // RENAME_EXCL: never over a file that appeared meanwhile (Zotero starting writes its own).
+            guard renamex_np(temp.path, url.path, UInt32(RENAME_EXCL)) == 0 else { try? fm.removeItem(at: temp); return false }
             return true
         } catch {
             try? fm.removeItem(at: temp)
@@ -133,6 +151,8 @@ final class BridgeClient {
                     self.reload(forget: true)
                     self.send(method, route, body, timeout: timeout, retried: true, completion: completion)
                 } else {
+                    // Nothing answers and the file is gone: Zotero quit; the token isn't kept for that port.
+                    if case .zoteroDown = result, !FileManager.default.fileExists(atPath: self.handshakeURL.path) { self.reload(forget: true) }
                     completion(result)
                 }
             }

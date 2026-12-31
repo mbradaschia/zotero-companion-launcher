@@ -35,7 +35,11 @@ The bridge wrote the file once. Three days without a reader and it was gone:
    token it holds, the app writes the bytes it read back (folder 0700, file 0600, by rename): when the launcher opens
    and every ten minutes. The runner and the companion, which read the file, work again.
    Not written back when: Zotero doesn't answer (quit), answers 404 (the plugin was turned off), answers 401 (a new
-   token), or a newer file appeared while the ping was out.
+   token), answers with other versions than the file names (Zotero or the plugin was updated), or a file appeared
+   meanwhile (the rename is `RENAME_EXCL`, so a file Zotero writes while it starts always wins). In each of those
+   cases, and when a call finds nobody on the port while the file is gone, the app forgets the handshake, so the token
+   is not sent to that port again until a file names it (code review, 2026-12-31). A timeout keeps it for the next try.
+   Nothing reads `pid` or `startedAt`, so a same-version restart racing a restore can't mislead a client.
 
 ## Not done, and why
 
@@ -52,5 +56,6 @@ The bridge wrote the file once. Three days without a reader and it was gone:
   write leaves no file, a stopped bridge schedules nothing.
 - `macos/ZoteroLauncherTests/HandshakeTests.swift` (`HandshakeKeeperTests`): a missing file keeps the handshake, a
   refused token or a fresh start forgets it, a new file wins, the file comes back byte for byte (0600, folder 0700)
-  after an authorized ping, it stays gone on zoteroDown, bridgeMissing, unauthorized or timeout, no ping while the file
-  is there or nothing was read, a file Zotero wrote meanwhile isn't overwritten.
+  after an authorized ping with the same versions, it stays gone and the token is forgotten on zoteroDown,
+  bridgeMissing, unauthorized or other versions, a timeout keeps it for the next try, no ping while the file is there or
+  nothing was read, a file Zotero wrote meanwhile (or one already there) is never written over.
