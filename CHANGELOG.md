@@ -22,6 +22,10 @@ bridge and the prompt runner share one version.
 
 ### Fixed
 
+- **Zotero is found after a long uptime.** The bridge wrote its handshake file (port and token) once, when Zotero
+  started, into the temporary directory, and macOS deletes a file there that nobody has read for three days. After a
+  long uptime the file was gone and every client said Zotero wasn't running until Zotero restarted. The bridge now
+  writes the file again every ten minutes, so it never ages out and comes back if something deletes it.
 - **A scan behind a download stamp is a scan.** Publishers stamp a downloaded PDF's pages with a line (`Downloaded
   from www.emerald.com/… by … on …`); on a scanned paper that line was all the text there was, and it passed for a
   text layer, so the full-text note held 19 copies of the stamp and nothing else. A page's own text now leaves out page
@@ -29,6 +33,14 @@ bridge and the prompt runner share one version.
   installed) or the paper is left alone as a scan.
 - **JSTOR files read without JSTOR's pages.** The full-text note leaves out JSTOR's cover sheet (its page numbers were
   one low behind it) and takes JSTOR's stamp (`This content downloaded from …`) off every page.
+
+### The Mac app (`macos-v0.4.47`)
+
+- **Zotero is found after a long uptime.** macOS deletes the bridge's handshake file after three days unread, while
+  Zotero still runs; the launcher, the runner and the iPad companion then said Zotero wasn't running until Zotero
+  restarted. The app now keeps the handshake it read when the file goes missing, and once Zotero still takes its token
+  it writes the file back as it was (when the launcher opens and every ten minutes), so the runner and the companion
+  find Zotero too. Bridge 0.2.8 fixes it at the source.
 
 ### The Mac app (`macos-v0.4.46`)
 

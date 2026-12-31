@@ -8,7 +8,7 @@
  *     only in $XDG_RUNTIME_DIR/oma-zotero/bridge.json (0600, dir 0700)
  *   - caps the body size (413) and accepts JSON only
  */
-/* global Zotero, Services, IOUtils, PathUtils, Components, crypto, OmaIndex, OmaSearch, OmaTabs, OmaActions, OmaNotes, OmaNoteFormat, OmaTags, OmaDev, OmaAnnotations, OmaFulltext, OmaCite, OmaRankings, OmaCollections, OmaFacets, OmaSync */
+/* global Zotero, Services, IOUtils, PathUtils, Components, crypto, setTimeout, clearTimeout, OmaIndex, OmaSearch, OmaTabs, OmaActions, OmaNotes, OmaNoteFormat, OmaTags, OmaDev, OmaAnnotations, OmaFulltext, OmaCite, OmaRankings, OmaCollections, OmaFacets, OmaSync */
 
 var OMA_JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8" };
 
@@ -48,6 +48,8 @@ var OmaBridge = class {
   static MAX_BODY = 1024 * 1024; // a paper's extracted text, as a note (/notes/create)
   static MAX_PINS = 50;
   static MAX_NOTE_HTML = 400 * 1024;
+  // How often the handshake file is written again while Zotero runs (_keepHandshake).
+  static HANDSHAKE_EVERY_MS = 10 * 60 * 1000;
 
   constructor({ id, version, rootURI }) {
     this.id = id;
@@ -58,6 +60,9 @@ var OmaBridge = class {
     this.index = null;
     this.token = null;
     this.handshakePath = null;
+    this.handshakeData = null;
+    this.handshakeTimer = null;
+    this.handshakeWriting = null;
   }
 
   get dev() {
@@ -107,11 +112,14 @@ var OmaBridge = class {
     if (this.dev && typeof OmaDev !== "undefined") OmaDev.register(this);
 
     await this._writeHandshake();
+    this._keepHandshake();
     Zotero.debug(`[oma-zotero] bridge ${this.version} started (dev=${this.dev}, routes=${this.routes.size})`);
   }
 
   async stop() {
     this.active = false;
+    if (this.handshakeTimer) clearTimeout(this.handshakeTimer);
+    this.handshakeTimer = null;
     for (const [path, cls] of this.routes) {
       if (Zotero.Server.Endpoints[path] === cls) delete Zotero.Server.Endpoints[path];
     }
@@ -121,6 +129,7 @@ var OmaBridge = class {
     OmaTags.stopObserving();
     if (this.handshakePath) {
       try {
+        await this.handshakeWriting; // (a write the timer began must not bring the file back)
         await IOUtils.remove(this.handshakePath, { ignoreAbsent: true });
       } catch (e) {
         Zotero.logError(e);
@@ -796,23 +805,43 @@ var OmaBridge = class {
     return diff === 0;
   }
 
+  // The file is what clients find Zotero by. It is written at start, and again every
+  // HANDSHAKE_EVERY_MS while the bridge runs: macOS deletes a file in $TMPDIR that nobody has
+  // read for three days (dirhelper, by access time), and the XDG spec lets a runtime dir drop
+  // files untouched for six hours. Written once, it went missing after a long uptime and every
+  // client said Zotero wasn't running. Each write is the same content, put in place by rename,
+  // so a reader never sees half a file and a deleted file (or its folder) comes back.
   async _writeHandshake() {
     const runtime = Services.env.get("XDG_RUNTIME_DIR") || PathUtils.tempDir;
     const dir = PathUtils.join(runtime, "oma-zotero");
     await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
     await IOUtils.setPermissions(dir, 0o700);
     const file = PathUtils.join(dir, "bridge.json");
-    const data = {
-      port: Zotero.Prefs.get("httpServer.port"),
-      token: this.token,
-      bridgeVersion: this.version,
-      zoteroVersion: Zotero.version,
-      pid: Services.appinfo.processID,
-      startedAt: new Date().toISOString(),
-    };
-    await IOUtils.writeUTF8(file, JSON.stringify(data, null, 2) + "\n", { tmpPath: file + ".tmp" });
+    if (!this.handshakeData) {
+      this.handshakeData = {
+        port: Zotero.Prefs.get("httpServer.port"),
+        token: this.token,
+        bridgeVersion: this.version,
+        zoteroVersion: Zotero.version,
+        pid: Services.appinfo.processID,
+        startedAt: new Date().toISOString(),
+      };
+    }
+    await IOUtils.writeUTF8(file, JSON.stringify(this.handshakeData, null, 2) + "\n", { tmpPath: file + ".tmp" });
     await IOUtils.setPermissions(file, 0o600);
     this.handshakePath = file;
+  }
+
+  _keepHandshake() {
+    if (!this.active) return;
+    this.handshakeTimer = setTimeout(async () => {
+      this.handshakeTimer = null;
+      if (!this.active) return;
+      this.handshakeWriting = this._writeHandshake().catch((e) => Zotero.logError(e));
+      await this.handshakeWriting;
+      this.handshakeWriting = null;
+      this._keepHandshake();
+    }, OmaBridge.HANDSHAKE_EVERY_MS);
   }
 
   // Dev install (scripts/bridge-dev-link.sh) temporarily lets profile-scope
