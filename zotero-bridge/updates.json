@@ -3,9 +3,9 @@
     "oma-zotero-bridge@mbradaschia.github.io": {
       "updates": [
         {
-          "version": "0.2.7",
-          "update_link": "https://github.com/mbradaschia/zotero-companion-launcher/releases/download/v0.2.7/zotero-companion-bridge-0.2.7.xpi",
-          "update_hash": "sha256:69441866fdbae0fbcdd4130d661840652b702251a09567a2e471813222549730",
+          "version": "0.2.8",
+          "update_link": "https://github.com/mbradaschia/zotero-companion-launcher/releases/download/v0.2.8/zotero-companion-bridge-0.2.8.xpi",
+          "update_hash": "sha256:31499a857aac968c76314c402cf2fdcf3f2b0ab8d1cc706fe8e020455fa9930a",
           "applications": {
             "zotero": {
               "strict_min_version": "10.0",
